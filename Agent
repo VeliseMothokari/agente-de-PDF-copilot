@@ -1,0 +1,87 @@
+import streamlit as st
+import tempfile
+import os
+from PyPDF2 import PdfReader, PdfWriter
+import pikepdf
+
+MAX_SIZE = 2 * 1024 * 1024
+
+st.title("📄 PDF Tools Pro")
+
+option = st.selectbox(
+    "Escolha a ação:",
+    ["Compactar", "Dividir", "Unificar"]
+)
+
+uploaded_files = st.file_uploader(
+    "Envie seu(s) PDF(s)",
+    type="pdf",
+    accept_multiple_files=True
+)
+
+def compress(input_path, output_path):
+    pdf = pikepdf.open(input_path)
+    pdf.save(output_path, compress_streams=True)
+    pdf.close()
+
+def split_pdf(input_path):
+    reader = PdfReader(input_path)
+    parts = []
+
+    for i, page in enumerate(reader.pages):
+        writer = PdfWriter()
+        writer.add_page(page)
+
+        temp = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
+        with open(temp.name, "wb") as f:
+            writer.write(f)
+
+        if os.path.getsize(temp.name) <= MAX_SIZE:
+            parts.append(temp.name)
+
+    return parts
+
+def merge(files, output_path):
+    writer = PdfWriter()
+    for file in files:
+        reader = PdfReader(file)
+        for page in reader.pages:
+            writer.add_page(page)
+
+    with open(output_path, "wb") as f:
+        writer.write(f)
+
+if st.button("Processar"):
+    if not uploaded_files:
+        st.warning("Envie pelo menos um PDF")
+    else:
+        temp_paths = []
+
+        for file in uploaded_files:
+            temp = tempfile.NamedTemporaryFile(delete=False)
+            temp.write(file.read())
+            temp.close()
+            temp_paths.append(temp.name)
+
+        if option == "Compactar":
+            output = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
+            compress(temp_paths[0], output.name)
+
+            if os.path.getsize(output.name) > MAX_SIZE:
+                st.error("Não foi possível reduzir para menos de 2MB")
+            else:
+                st.download_button("Baixar PDF", open(output.name, "rb"))
+
+        elif option == "Dividir":
+            parts = split_pdf(temp_paths[0])
+            for i, part in enumerate(parts):
+                st.download_button(f"Baixar parte {i+1}", open(part, "rb"))
+
+        elif option == "Unificar":
+            output = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
+            merge(temp_paths, output.name)
+
+            if os.path.getsize(output.name) > MAX_SIZE:
+                compress(output.name, output.name)
+
+            st.download_button("Baixar PDF", open(output.name, "rb"))
